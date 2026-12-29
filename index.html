@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Balanço</title>
+<meta name="claude:search" content="Aplicação de telemóvel para contar stock num balanço de fim de ano: lê-se o código de barras com leitor USB ou teclado e diz-se ou escreve-se a quantidade. Tem teclado numérico grande, entrada por voz em português, lista para corrigir leituras e exportação para CSV com código e quantidade. Fundo azul-escuro com teclas grandes, ao estilo de um terminal de inventário.">
+<meta name="theme-color" content="#0b1433">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Mono:wght@500;700&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--panel:#121d47;--key:#1a2860;--keyp:#2a3c88;--line:#2b3b7a;--ink:#f3f5ff;--mute:#a3aedc;--acc:#f7e463;--ok:#4fc1c6;--err:#ff6a4d;--mono:"Red Hat Mono",ui-monospace,Menlo,monospace;--disp:"Red Hat Display",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Red Hat Text",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,select,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+#app{height:100dvh;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:8px;padding:calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+.top{display:flex;align-items:center;gap:4px;min-height:46px}
+.brand{flex:1;line-height:1.15}
+.brand b{display:block;font:800 24px/1 var(--disp);letter-spacing:-.01em}
+#stats{font-size:13px;color:var(--mute)}
+.icon{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;position:relative}
+.icon:active{background:var(--key)}
+.badge{position:absolute;top:4px;right:2px;background:var(--acc);color:var(--bg);font:700 11px/1 var(--mono);border-radius:9px;padding:3px 5px}
+.badge:empty{display:none}
+
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--panel);border-radius:12px;padding:3px;gap:3px}
+.modes button{height:38px;border-radius:9px;font-weight:700;font-size:14px;color:var(--mute)}
+.modes button[aria-checked=true]{background:var(--ink);color:var(--bg)}
+
+.field{background:var(--panel);border:2px solid transparent;border-radius:14px;padding:6px 12px 8px;cursor:text;transition:border-color .12s}
+.field.on{border-color:var(--acc)}
+.field.done{border-color:var(--ok)}
+.lbl{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--mute);min-height:26px}
+.field input{display:block;width:100%;background:none;border:0;outline:0;color:var(--ink);font:700 28px/1.2 var(--mono);padding:0;caret-color:var(--acc)}
+.field input::placeholder{color:#4a5a9a}
+#qty{font-size:38px}
+.qrow{display:flex;align-items:center;gap:10px}
+.qrow input{flex:1}
+.mini{height:26px;padding:0 10px;border-radius:7px;background:var(--key);font:700 12px var(--mono);color:var(--mute)}
+.mini[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+.mic{width:54px;height:54px;border-radius:50%;background:var(--key);display:grid;place-items:center;flex:none}
+.mic.live{background:var(--err);color:#fff;animation:pulse 1.1s infinite}
+.mic[hidden]{display:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,106,77,.55)}100%{box-shadow:0 0 0 16px rgba(255,106,77,0)}}
+#calc{display:block;min-height:19px;font:500 14px var(--mono);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.hint{margin:0;font-size:15px;min-height:21px;color:var(--mute);line-height:1.35}
+.hint.warn{color:var(--acc)}.hint.err{color:var(--err)}.hint.ok{color:var(--ok)}
+.last{display:flex;align-items:center;gap:10px;background:#0f2a46;border-radius:12px;padding:5px 5px 5px 12px;min-height:46px}
+.last .t{flex:1;font:500 15px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.last .t b{color:var(--ok);font-weight:700}
+.last button{height:36px;padding:0 12px;border-radius:9px;background:var(--key);font-weight:700;font-size:14px}
+.last button[hidden]{display:none}
+.pop{animation:pop .45s ease-out}
+@keyframes pop{0%{background:var(--ok)}100%{background:#0f2a46}}
+
+.pad{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(48px,1fr));gap:8px;min-height:216px}
+.pad button{background:var(--key);border-radius:14px;font:600 28px var(--mono);display:grid;place-items:center}
+.pad button:active{background:var(--keyp)}
+.pad button:disabled{opacity:.28}
+.pad .fn{font-size:24px;color:var(--mute)}
+.pad .ok{background:var(--acc);color:var(--bg);font:800 22px var(--disp)}
+.pad .ok:active{background:#fff3a0}
+.pad .mk.live{background:var(--err);color:#fff}
+@media (max-height:660px){#app{gap:6px}.modes button{height:32px}.field{padding:4px 10px 5px}.field input{font-size:24px}#qty{font-size:32px}.mic{width:46px;height:46px}.last{min-height:40px}.pad{gap:6px}}
+
+.sheet{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;max-width:560px;margin:0 auto;padding:calc(6px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(14px + env(safe-area-inset-left))}
+.sheet[hidden],.dlg[hidden],#toast[hidden]{display:none}
+.sh{display:flex;align-items:center;gap:6px;min-height:52px}
+.sh h2{flex:1;margin:0;font:800 24px/1.1 var(--disp)}
+.sbody{flex:1;overflow:auto;padding-bottom:28px;overscroll-behavior:contain}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.search{flex:1;height:48px;font-size:17px;background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:0 14px;outline:0}
+.search:focus{border-color:var(--acc)}
+.sum{font-size:14px;color:var(--mute);margin:6px 0 4px}
+.items{list-style:none;margin:0;padding:0}
+.items li{display:flex;align-items:center;gap:12px;padding:9px 4px;border-bottom:1px solid var(--line);cursor:pointer;min-height:58px}
+.items li:active{background:var(--panel)}
+.items .c{flex:1;font:500 17px var(--mono);overflow-wrap:anywhere}
+.items small{display:block;font:13px "Red Hat Text",sans-serif;color:var(--mute)}
+.items .q{font:700 22px var(--mono)}
+.empty{color:var(--mute);padding:28px 4px;text-align:center}
+
+.card{background:var(--panel);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 4px;font:700 18px var(--disp)}
+.card p{margin:4px 0 10px;color:var(--mute);font-size:15px}
+.btns{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.btn{min-height:50px;border-radius:12px;padding:0 16px;font-weight:700;background:var(--key)}
+.btn:active{background:var(--keyp)}
+.btn.pri{background:var(--acc);color:var(--bg)}
+.btn.danger{background:transparent;border:2px solid var(--err);color:var(--err)}
+.btn[hidden]{display:none}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:50px;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span small{display:block;color:var(--mute);font-size:13px}
+.row input[type=checkbox]{width:26px;height:26px;accent-color:var(--acc);flex:none}
+select{font-size:16px;background:var(--key);border:0;border-radius:10px;height:42px;padding:0 10px;flex:none;min-width:76px}
+.say{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.say li{font-size:15px}.say b{font-family:var(--mono);color:var(--acc);font-weight:500}
+
+.dlg{position:fixed;inset:0;z-index:20;background:rgba(3,6,20,.72);display:grid;place-items:end center;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.box{background:var(--panel);border-radius:18px;padding:18px;width:100%;max-width:480px}
+.box h2{margin:0 0 6px;font:800 22px var(--disp)}
+.box p{margin:0 0 8px;color:var(--mute)}
+.box label{display:block;font-size:13px;color:var(--mute);margin-top:10px}
+.box input{display:block;width:100%;height:54px;margin-top:4px;font:600 22px var(--mono);background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:0 12px;outline:0}
+.box input:focus{border-color:var(--acc)}
+.acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.acts .btn{flex:1 1 auto}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));z-index:30;background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 6px 6px 14px;display:flex;align-items:center;gap:12px;font-weight:500;width:max-content;max-width:calc(100% - 24px);min-height:46px}
+#toast button{height:36px;padding:0 12px;border-radius:9px;background:var(--bg);color:var(--ink);font-weight:700}
+#toast button[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><b>Balanço</b><span id="stats">0 leituras · 0 un.</span></div>
+    <button id="bList" class="icon" type="button" aria-label="Ver e corrigir leituras" tabindex="-1">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+    </button>
+    <button id="bMenu" class="icon" type="button" aria-label="Exportar CSV e opções" tabindex="-1">
+      <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span id="badge" class="badge"></span>
+    </button>
+  </header>
+
+  <div class="modes" role="radiogroup" aria-label="Como inserir a quantidade">
+    <button type="button" role="radio" data-mode="voz" tabindex="-1">Voz</button>
+    <button type="button" role="radio" data-mode="teclado" tabindex="-1">Teclado</button>
+    <button type="button" role="radio" data-mode="um" tabindex="-1">1 por leitura</button>
+  </div>
+
+  <div class="field" id="fCode">
+    <div class="lbl"><label for="code">Código de barras</label><button id="bAbc" class="mini" type="button" aria-pressed="false" tabindex="-1" title="Usar o teclado do telemóvel para letras">ABC</button></div>
+    <input id="code" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" placeholder="Leia ou escreva">
+  </div>
+
+  <div class="field" id="fQty">
+    <div class="lbl"><label for="qty">Quantidade</label></div>
+    <div class="qrow">
+      <input id="qty" inputmode="none" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="—">
+      <button id="bMic" class="mic" type="button" aria-label="Dizer a quantidade" tabindex="-1">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+    </div>
+    <span id="calc"></span>
+  </div>
+
+  <p id="hint" class="hint" aria-live="polite"></p>
+
+  <div class="last" id="last">
+    <span class="t" id="lastT">Ainda sem leituras</span>
+    <button id="bFix" type="button" tabindex="-1" hidden>Corrigir</button>
+  </div>
+
+  <div class="pad" id="pad">
+    <button type="button" tabindex="-1" data-k="1">1</button>
+    <button type="button" tabindex="-1" data-k="2">2</button>
+    <button type="button" tabindex="-1" data-k="3">3</button>
+    <button type="button" tabindex="-1" data-k="back" class="fn" aria-label="Apagar (manter para limpar)"><svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM13 9l5 6M18 9l-5 6"/></svg></button>
+    <button type="button" tabindex="-1" data-k="4">4</button>
+    <button type="button" tabindex="-1" data-k="5">5</button>
+    <button type="button" tabindex="-1" data-k="6">6</button>
+    <button type="button" tabindex="-1" data-k="×" class="fn q" aria-label="Vezes">×</button>
+    <button type="button" tabindex="-1" data-k="7">7</button>
+    <button type="button" tabindex="-1" data-k="8">8</button>
+    <button type="button" tabindex="-1" data-k="9">9</button>
+    <button type="button" tabindex="-1" data-k="+" class="fn q" aria-label="Mais">+</button>
+    <button type="button" tabindex="-1" data-k="," class="fn q" aria-label="Vírgula">,</button>
+    <button type="button" tabindex="-1" data-k="0">0</button>
+    <button type="button" tabindex="-1" data-k="mic" class="fn mk" aria-label="Dizer a quantidade"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button type="button" tabindex="-1" data-k="ok" class="ok">OK</button>
+  </div>
+</div>
+
+<section class="sheet" id="sList" hidden aria-label="Leituras">
+  <div class="sh">
+    <h2>Leituras</h2>
+    <button class="icon" type="button" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="tools">
+    <input id="search" class="search" type="search" inputmode="numeric" placeholder="Procurar código" autocomplete="off">
+    <select id="view" aria-label="Vista">
+      <option value="all">Leituras</option>
+      <option value="sum">Produtos</option>
+    </select>
+  </div>
+  <p class="sum" id="listSum"></p>
+  <div class="sbody">
+    <ul class="items" id="items"></ul>
+    <button class="btn" id="bMore" type="button" hidden style="width:100%;margin-top:10px">Mostrar mais</button>
+  </div>
+</section>
+
+<section class="sheet" id="sMenu" hidden aria-label="Exportar e opções">
+  <div class="sh">
+    <h2>Exportar e opções</h2>
+    <button class="icon" type="button" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="sbody">
+    <div class="card">
+      <h3>Ficheiro CSV</h3>
+      <p id="expInfo"></p>
+      <div class="btns">
+        <button class="btn pri" id="bShare" type="button">Partilhar CSV</button>
+        <button class="btn" id="bDown" type="button">Descarregar CSV</button>
+        <button class="btn" id="bCopy" type="button">Copiar texto</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Formato</h3>
+      <label class="row"><span>Separador<small>Excel em português usa ponto e vírgula (;)</small></span>
+        <select id="oSep"><option value=";">;</option><option value=",">,</option><option value="tab">Tab</option></select></label>
+      <label class="row"><span>Somar códigos repetidos<small>Uma linha por produto em vez de uma por leitura</small></span><input type="checkbox" id="oMerge"></label>
+      <label class="row"><span>Linha de cabeçalho<small>codigo;quantidade na primeira linha</small></span><input type="checkbox" id="oHead"></label>
+    </div>
+    <div class="card">
+      <h3>Contagem</h3>
+      <label class="row"><span>Som ao guardar</span><input type="checkbox" id="oSound"></label>
+      <label class="row"><span>Vibrar ao guardar</span><input type="checkbox" id="oVib"></label>
+      <label class="row"><span>Manter o ecrã ligado</span><input type="checkbox" id="oAwake"></label>
+    </div>
+    <div class="card">
+      <h3>Dizer a quantidade</h3>
+      <ul class="say">
+        <li><b>doze</b> ou <b>12</b> → 12</li>
+        <li><b>cento e vinte</b> → 120</li>
+        <li><b>três caixas de doze</b> → 36</li>
+        <li><b>três vezes doze mais cinco</b> → 41</li>
+        <li><b>duas dúzias</b> → 24 · <b>meia dúzia</b> → 6</li>
+        <li><b>dois vírgula cinco</b> → 2,5</li>
+        <li><b>cancelar</b> → esquece o código atual</li>
+      </ul>
+      <p style="margin-top:10px">No teclado, <b style="color:var(--ink)">×</b> e <b style="color:var(--ink)">+</b> fazem as mesmas contas: 3×12+5. Se o leitor ler um código enquanto espera a quantidade, esse código passa a ser o novo produto.</p>
+    </div>
+    <div class="card">
+      <h3>Novo balanço</h3>
+      <p>Apaga todas as leituras deste telemóvel. Exporte primeiro.</p>
+      <div class="btns">
+        <button class="btn danger" id="bClear" type="button">Apagar tudo</button>
+        <button class="btn" id="bRestore" type="button" hidden>Recuperar balanço apagado</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="dlg" id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dT">
+  <div class="box">
+    <h2 id="dT"></h2>
+    <p id="dP"></p>
+    <div id="dB"></div>
+    <div class="acts" id="dA"></div>
+  </div>
+</div>
+
+<div id="toast" hidden role="status"><span id="toastT"></span><button id="toastB" type="button" hidden></button></div>
+
+<script src="numeros.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const K = { e: 'balanco.v1.entries', s: 'balanco.v1.settings', x: 'balanco.v1.exported', b: 'balanco.v1.backup' };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nf = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 3 });
+const fmt = n => nf.format(n);
+const fmtQ = n => String(n).replace('.', ',');
+const hhmm = t => new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let inFrame = true;
+try { inFrame = window.self !== window.top; } catch {}
+const inClaude = typeof window.claude?.use === 'function' || inFrame;   // dentro do claude.ai (sem partilha nem service worker)
+let dl = null, dlAsked = false;
+function askDownloads() {
+  if (dlAsked || typeof window.claude?.use !== 'function') return;
+  dlAsked = true;
+  window.claude.use('downloads').then(d => { dl = d; if (!$('sMenu').hidden) renderMenu(); }).catch(() => {});
+}
+askDownloads();
+
+let entries = store.get(K.e, []);
+if (!Array.isArray(entries)) entries = [];
+const S = Object.assign({ mode: SR ? 'voz' : 'teclado', sep: ';', merge: false, header: false, sound: true, vib: true, awake: true }, store.get(K.s, {}));
+
+let step = 'code';        // 'code' ou 'qty'
+let pending = '';         // código à espera de quantidade
+let lastSaved = null;
+let saveFailed = false;
+
+const code = $('code'), qty = $('qty');
+const active = () => step === 'code' ? code : qty;
+const overlayOpen = () => !$('sList').hidden || !$('sMenu').hidden || !$('dlg').hidden;
+
+function persist() {
+  const ok = store.set(K.e, entries);
+  if (!ok && !saveFailed) toast('Atenção: o telemóvel não deixou guardar. Exporte o CSV já.');
+  saveFailed = !ok;
+  renderStats();
+}
+const saveSettings = () => store.set(K.s, S);
+
+/* ---------- ecrã principal ---------- */
+function totals(c) {
+  let q = 0, n = 0;
+  for (const e of entries) if (e.c === c) { q += e.q; n++; }
+  return { q: Math.round(q * 1000) / 1000, n };
+}
+
+function renderStats() {
+  const units = entries.reduce((a, e) => a + e.q, 0);
+  $('stats').textContent = `${fmt(entries.length)} ${entries.length === 1 ? 'leitura' : 'leituras'} · ${fmt(Math.round(units * 1000) / 1000)} un.`;
+  const ex = store.get(K.x, null);
+  const fresh = entries.length - (ex ? Math.min(ex.n, entries.length) : 0);
+  $('badge').textContent = fresh > 0 ? (fresh > 99 ? '99+' : fresh) : '';
+}
+
+function renderModes() {
+  for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-checked', b.dataset.mode === S.mode);
+  $('bMic').hidden = !SR;
+  document.querySelector('.pad .mk').disabled = !SR;
+  document.querySelector('[data-mode=voz]').disabled = !SR;
+}
+
+function setHint(text, cls = '') {
+  const h = $('hint');
+  h.textContent = text;
+  h.className = 'hint ' + cls;
+}
+
+function defaultHint() {
+  if (step === 'code') return setHint(S.mode === 'um' ? 'Cada leitura guarda 1 unidade.' : 'Leia o código com o leitor ou escreva-o e carregue OK.');
+  const t = totals(pending);
+  const dup = t.n ? `Já contado: ${fmt(t.q)} un. em ${t.n} ${t.n === 1 ? 'leitura' : 'leituras'}. Vai somar. ` : '';
+  const ask = listening ? 'A ouvir… diga a quantidade.' : S.mode === 'voz' && SR ? 'Toque no microfone e diga a quantidade, ou escreva.' : 'Escreva a quantidade e carregue OK.';
+  setHint(dup + ask, dup ? 'warn' : '');
+}
+
+function setStep(s) {
+  step = s;
+  $('fCode').classList.toggle('on', s === 'code');
+  $('fCode').classList.toggle('done', s === 'qty');
+  $('fQty').classList.toggle('on', s === 'qty');
+  for (const b of document.querySelectorAll('.pad .q')) b.disabled = s === 'code';
+  focusActive();
+  defaultHint();
+}
+
+function focusActive() {
+  if (overlayOpen()) return;
+  const el = active();
+  if (document.activeElement !== el) el.focus({ preventScroll: true });
+}
+
+function updateCalc() {
+  const v = qty.value.trim();
+  if (/[×+]/.test(v)) {
+    const r = parseQty(v);
+    $('calc').textContent = r == null ? '' : '= ' + fmt(r);
+  } else if (!listening) $('calc').textContent = '';
+}
+
+function confirmCode() {
+  const c = code.value.trim();
+  if (!c) { bad(); setHint('Primeiro leia ou escreva o código.', 'err'); return false; }
+  pending = c;
+  code.value = c;
+  if (S.mode === 'um') { save(c, 1, '1'); return true; }
+  qty.value = '';
+  $('calc').textContent = '';
+  setStep('qty');
+  if (S.mode === 'voz') startVoice(false);
+  return true;
+}
+
+function confirmQty() {
+  const raw = qty.value.trim();
+  // um código lido pelo leitor enquanto se esperava a quantidade: passa a ser o novo produto
+  if (/^\d{6,}$/.test(raw)) {
+    stopVoice();
+    toast(`O código ${pending} ficou sem quantidade e não foi guardado.`);
+    code.value = raw;
+    qty.value = '';
+    confirmCode();
+    return;
+  }
+  if (!raw) {
+    if (S.mode === 'voz' && SR && !listening) { startVoice(true); return; }
+    bad(); setHint('Falta a quantidade.', 'err'); return;
+  }
+  const v = parseQty(raw);
+  if (v == null) { bad(); setHint('Quantidade inválida.', 'err'); return; }
+  save(pending, v, 'k');
+}
+
+function save(c, q, src, heard) {
+  stopVoice();
+  const e = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), c, q, t: Date.now(), s: src };
+  if (heard) e.h = heard;
+  entries.push(e);
+  persist();
+  lastSaved = e;
+  good();
+  showLast(e);
+  pending = '';
+  code.value = '';
+  qty.value = '';
+  $('calc').textContent = '';
+  setStep('code');
+  if (heard) setHint(`Ouvido: «${heard}»`, 'ok');
+}
+
+function showLast(e) {
+  const t = $('lastT');
+  if (!e) { t.textContent = entries.length ? 'Pronto para o próximo' : 'Ainda sem leituras'; $('bFix').hidden = true; return; }
+  const tot = totals(e.c);
+  t.innerHTML = `${esc(e.c)} · <b>${esc(fmt(e.q))}</b>` + (tot.n > 1 ? ` · total ${esc(fmt(tot.q))}` : '');
+  $('bFix').hidden = false;
+  const box = $('last');
+  box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+}
+
+// Corrigir: retira a última leitura e volta a pedir a quantidade
+function fixLast() {
+  if (!lastSaved) return;
+  const i = entries.findIndex(e => e.id === lastSaved.id);
+  if (i < 0) { showLast(null); return; }
+  const [e] = entries.splice(i, 1);
+  persist();
+  lastSaved = null;
+  showLast(null);
+  pending = e.c;
+  code.value = e.c;
+  if (S.mode === 'um') { code.value = ''; pending = ''; setStep('code'); setHint(`Leitura de ${e.c} anulada.`, 'warn'); return; }
+  qty.value = e.s === 'v' ? '' : fmtQ(e.q);
+  setStep('qty');
+  setHint(`Anulada. Volte a dar a quantidade de ${e.c}.`, 'warn');
+  if (S.mode === 'voz' && e.s === 'v') startVoice(true);
+}
+
+function cancelPending() {
+  stopVoice();
+  pending = '';
+  code.value = '';
+  qty.value = '';
+  $('calc').textContent = '';
+  setStep('code');
+}
+
+/* ---------- teclado no ecrã ---------- */
+let holdTimer = null;
+const pad = $('pad');
+pad.addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('button');
+  ev.preventDefault();                       // não roubar o foco ao campo
+  if (!b || b.disabled) return;
+  if (b.dataset.k === 'back') holdTimer = setTimeout(() => { holdTimer = null; active().value = ''; afterType(); b.dataset.held = '1'; }, 550);
+});
+for (const t of ['pointerup', 'pointercancel', 'pointerleave']) pad.addEventListener(t, () => { clearTimeout(holdTimer); holdTimer = null; });
+pad.addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.held) { delete b.dataset.held; focusActive(); return; }
+  key(b.dataset.k);
+  focusActive();
+});
+
+function key(k) {
+  const el = active();
+  if (k === 'ok') return step === 'code' ? confirmCode() : confirmQty();
+  if (k === 'mic') return micPressed();
+  if (k === 'back') { el.value = el.value.slice(0, -1); return afterType(); }
+  if (step === 'qty') {
+    const v = el.value;
+    if (k === ',' && (/,\d*$/.test(v) || !/\d$/.test(v))) return;
+    if ((k === '×' || k === '+') && !/\d$/.test(v)) return;
+  }
+  el.value += k;
+  afterType();
+}
+
+function afterType() {
+  if (step === 'qty') {
+    if (listening) stopVoice();
+    updateCalc();
+  }
+}
+
+function micPressed() {
+  if (!SR) { setHint('Este browser não tem reconhecimento de voz. Use o teclado.', 'err'); return; }
+  if (step === 'code') { if (!confirmCode()) return; if (S.mode !== 'voz' && step === 'qty') startVoice(true); return; }
+  listening || wantVoice ? (stopVoice(), defaultHint()) : startVoice(true);
+}
+
+/* ---------- teclado físico / leitor USB ---------- */
+function onEnterKey(ev) {
+  if (ev.key === 'Enter' || ev.key === 'Tab' || ev.keyCode === 13) {
+    ev.preventDefault();
+    if (ev.target === code) confirmCode(); else confirmQty();
+  } else if (ev.key === 'Escape') {
+    ev.preventDefault();
+    cancelPending();
+  }
+}
+code.addEventListener('keydown', onEnterKey);
+qty.addEventListener('keydown', onEnterKey);
+qty.addEventListener('input', () => {
+  const v = qty.value.replace(/[xX*]/g, '×').replace(/\./g, ',').replace(/[^0-9,×+]/g, '');
+  if (v !== qty.value) qty.value = v;
+  afterType();
+});
+
+$('fCode').addEventListener('click', ev => {
+  if (ev.target.closest('#bAbc')) return;
+  if (step !== 'code') { stopVoice(); setStep('code'); setHint('Corrija o código e carregue OK.'); }
+  else focusActive();
+});
+$('fQty').addEventListener('click', ev => {
+  if (ev.target.closest('#bMic')) return;
+  if (step !== 'qty' && code.value.trim()) confirmCode();
+  else focusActive();
+});
+
+// Se o foco fugir (toque fora), volta ao campo ativo para o leitor continuar a funcionar
+document.addEventListener('focusout', () => setTimeout(() => {
+  const a = document.activeElement;
+  if (overlayOpen()) return;
+  if (!a || a === document.body || a.closest('#app')) focusActive();
+}, 0));
+window.addEventListener('focus', () => setTimeout(focusActive, 0));
+
+$('bAbc').addEventListener('click', () => {
+  const on = $('bAbc').getAttribute('aria-pressed') !== 'true';
+  $('bAbc').setAttribute('aria-pressed', on);
+  code.blur();
+  code.inputMode = on ? 'text' : 'none';
+  if (step !== 'code') { stopVoice(); setStep('code'); }
+  setTimeout(() => code.focus(), 30);
+});
+$('bMic').addEventListener('click', () => { micPressed(); focusActive(); });
+$('bFix').addEventListener('click', () => { fixLast(); });
+
+for (const b of document.querySelectorAll('.modes button')) b.addEventListener('click', () => {
+  S.mode = b.dataset.mode;
+  saveSettings();
+  renderModes();
+  if (S.mode !== 'voz') stopVoice();
+  if (S.mode === 'um' && step === 'qty') { const c = pending; cancelPending(); code.value = c; }
+  if (S.mode === 'voz' && step === 'qty' && !listening) startVoice(true);
+  defaultHint();
+  focusActive();
+});
+
+/* ---------- voz ---------- */
+let rec = null, listening = false, wantVoice = false, tries = 0, got = false, voiceOff = false;
+
+// manual: o utilizador tocou no microfone; retry: nova tentativa automática depois de silêncio
+function startVoice(manual, retry) {
+  if (!SR || step !== 'qty') return;
+  if (voiceOff && !manual) return;
+  wantVoice = true;
+  got = false;
+  if (!retry) tries = 0;
+  if (rec) return;                // o reconhecimento anterior ainda está a terminar: recomeça no onend
+  const r = new SR();
+  rec = r;
+  r.lang = 'pt-PT';
+  r.interimResults = true;
+  r.continuous = false;
+  r.maxAlternatives = 5;
+  r.onstart = () => { if (rec !== r) return; listening = true; renderMic(); defaultHint(); };
+  r.onresult = ev => {
+    if (rec !== r || step !== 'qty') return;
+    let interim = '';
+    const finals = [];
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const res = ev.results[i];
+      if (res.isFinal) for (let j = 0; j < res.length; j++) finals.push(res[j].transcript.trim());
+      else interim += res[0].transcript;
+    }
+    if (interim) {
+      $('calc').textContent = '«' + interim.trim() + '»';
+      const v = parseQty(interim);
+      if (v != null) qty.value = fmtQ(v);
+    }
+    if (finals.length) heard(finals);
+  };
+  r.onerror = ev => {
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      wantVoice = false; voiceOff = true;
+      setHint('Sem acesso ao microfone aqui. Permita o microfone no browser ou use o teclado.', 'err');
+    } else if (ev.error === 'network') {
+      wantVoice = false;
+      setHint('A voz precisa de internet neste telemóvel. Use o teclado.', 'err');
+    } else if (ev.error === 'audio-capture') {
+      wantVoice = false;
+      setHint('Nenhum microfone encontrado. Use o teclado.', 'err');
+    } else if (ev.error === 'language-not-supported') {
+      wantVoice = false;
+      setHint('Português não disponível na voz deste browser.', 'err');
+    }
+  };
+  r.onend = () => {
+    if (rec !== r) return;
+    rec = null; listening = false;
+    renderMic();
+    if (wantVoice && step === 'qty' && !got) {
+      if (tries++ < 3) return startVoice(false, true);
+      wantVoice = false;
+      setHint('Não ouvi nada. Toque no microfone ou escreva a quantidade.', 'warn');
+      return;
+    }
+    if (step === 'qty' && !wantVoice && $('hint').className === 'hint ') defaultHint();
+  };
+  try { r.start(); } catch { rec = null; wantVoice = false; }
+}
+
+function stopVoice() {
+  wantVoice = false;
+  if (rec) { try { rec.abort(); } catch {} }
+  listening = false;
+  renderMic();
+}
+
+function renderMic() {
+  const on = listening || (wantVoice && !!rec);
+  $('bMic').classList.toggle('live', on);
+  document.querySelector('.pad .mk').classList.toggle('live', on);
+}
+
+function heard(alts) {
+  got = true;
+  if (voiceCommand(alts[0]) === 'cancel') { cancelPending(); setHint('Cancelado.', 'warn'); return; }
+  for (const a of alts) {
+    const v = parseQty(a);
+    if (v != null) { save(pending, v, 'v', a); return; }
+  }
+  bad();
+  qty.value = '';
+  $('calc').textContent = '';
+  setHint(`Não percebi «${alts[0]}». Diga de novo ou escreva.`, 'err');
+  got = false;          // volta a ouvir (onend)
+}
+
+/* ---------- feedback ---------- */
+let ac = null;
+function tone(f, d) {
+  if (!S.sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = f; g.gain.value = 0.07;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + d);
+  } catch {}
+}
+const vib = p => { if (S.vib && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+const good = () => { tone(1320, 0.06); vib(25); };
+const bad = () => { tone(220, 0.18); vib([60, 40, 60]); };
+
+let lock = null;
+async function keepAwake() {
+  try {
+    if (S.awake && 'wakeLock' in navigator && document.visibilityState === 'visible' && !lock) {
+      lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    } else if (!S.awake && lock) { await lock.release(); lock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { keepAwake(); if (document.visibilityState !== 'visible') stopVoice(); });
+
+let toastTimer = null;
+function toast(msg, action, fn) {
+  $('toastT').textContent = msg;
+  const b = $('toastB');
+  b.hidden = !action;
+  b.textContent = action || '';
+  b.onclick = () => { $('toast').hidden = true; fn && fn(); };
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, action ? 6000 : 3500);
+}
+
+/* ---------- janelas ---------- */
+function openSheet(id) {
+  stopVoice();
+  active().blur();
+  $(id).hidden = false;
+  if (id === 'sList') { limit = 150; renderList(); }
+  if (id === 'sMenu') renderMenu();
+}
+function closeSheet(el) {
+  el.hidden = true;
+  focusActive();
+  defaultHint();
+}
+for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => closeSheet(b.closest('.sheet')));
+$('bList').addEventListener('click', () => openSheet('sList'));
+$('bMenu').addEventListener('click', () => openSheet('sMenu'));
+window.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape') return;
+  if (!$('dlg').hidden) closeDialog();
+  else for (const s of document.querySelectorAll('.sheet:not([hidden])')) closeSheet(s);
+});
+
+function dialog({ title, text = '', body = '', actions }) {
+  $('dT').textContent = title;
+  $('dP').textContent = text;
+  $('dP').hidden = !text;
+  $('dB').innerHTML = body;
+  $('dA').innerHTML = actions.map((a, i) => `<button type="button" class="btn ${a.cls || ''}" data-i="${i}">${esc(a.t)}</button>`).join('');
+  for (const b of $('dA').children) b.onclick = () => { const a = actions[b.dataset.i]; if (a.fn && a.fn() === false) return; closeDialog(); };
+  $('dlg').hidden = false;
+  const first = $('dB').querySelector('input');
+  setTimeout(() => (first || $('dA').lastElementChild).focus(), 30);
+}
+function closeDialog() {
+  $('dlg').hidden = true;
+  if ($('sList').hidden && $('sMenu').hidden) focusActive();
+}
+$('dlg').addEventListener('click', ev => { if (ev.target === $('dlg')) closeDialog(); });
+$('dB').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); $('dA').lastElementChild.click(); } });
+
+/* ---------- lista ---------- */
+let limit = 150;
+function grouped() {
+  const m = new Map();
+  for (const e of entries) {
+    const g = m.get(e.c) || { c: e.c, q: 0, n: 0, t: 0 };
+    g.q = Math.round((g.q + e.q) * 1000) / 1000; g.n++; g.t = Math.max(g.t, e.t);
+    m.set(e.c, g);
+  }
+  return m;
+}
+function renderList() {
+  const term = $('search').value.trim();
+  const byProduct = $('view').value === 'sum';
+  const g = grouped();
+  let rows = byProduct ? [...g.values()].sort((a, b) => b.t - a.t) : entries.slice().reverse();
+  if (term) rows = rows.filter(r => r.c.includes(term));
+  const units = entries.reduce((a, e) => a + e.q, 0);
+  $('listSum').textContent = `${fmt(entries.length)} leituras · ${fmt(g.size)} produtos · ${fmt(Math.round(units * 1000) / 1000)} unidades` + (term ? ` · ${fmt(rows.length)} encontrados` : '');
+  const src = { v: 'voz', k: 'teclado', '1': '1 por leitura' };
+  $('items').innerHTML = rows.length ? rows.slice(0, limit).map(r => byProduct
+    ? `<li data-code="${esc(r.c)}"><span class="c">${esc(r.c)}<small>${r.n} ${r.n === 1 ? 'leitura' : 'leituras'} · última às ${hhmm(r.t)}</small></span><span class="q">${esc(fmt(r.q))}</span></li>`
+    : `<li data-id="${esc(r.id)}"><span class="c">${esc(r.c)}<small>${hhmm(r.t)} · ${src[r.s] || ''}${r.h ? ' «' + esc(r.h) + '»' : ''}</small></span><span class="q">${esc(fmt(r.q))}</span></li>`
+  ).join('') : `<li class="empty">${term ? 'Nenhuma leitura com este código.' : 'Ainda sem leituras.'}</li>`;
+  $('bMore').hidden = rows.length <= limit;
+}
+$('search').addEventListener('input', () => { limit = 150; renderList(); });
+$('search').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); $('search').blur(); } });
+$('view').addEventListener('change', () => { limit = 150; renderList(); });
+$('bMore').addEventListener('click', () => { limit += 300; renderList(); });
+$('items').addEventListener('click', ev => {
+  const li = ev.target.closest('li');
+  if (!li || li.classList.contains('empty')) return;
+  if (li.dataset.code != null) { $('view').value = 'all'; $('search').value = li.dataset.code; renderList(); return; }
+  editEntry(li.dataset.id);
+});
+
+function editEntry(id) {
+  const e = entries.find(x => x.id === id);
+  if (!e) return;
+  dialog({
+    title: 'Corrigir leitura',
+    text: `Lida às ${hhmm(e.t)}`,
+    body: `<label>Código<input id="eC" value="${esc(e.c)}" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+           <label>Quantidade<input id="eQ" value="${esc(fmtQ(e.q))}" inputmode="decimal" autocomplete="off"></label>`,
+    actions: [
+      { t: 'Apagar', cls: 'danger', fn: () => {
+        const i = entries.indexOf(e);
+        if (i >= 0) entries.splice(i, 1);
+        persist(); renderList();
+        if (lastSaved && lastSaved.id === e.id) { lastSaved = null; showLast(null); }
+        toast('Leitura apagada.', 'Desfazer', () => { entries.splice(Math.min(i, entries.length), 0, e); persist(); renderList(); });
+      } },
+      { t: 'Cancelar' },
+      { t: 'Guardar', cls: 'pri', fn: () => {
+        const c = $('eC').value.trim(), q = parseQty($('eQ').value);
+        if (!c || q == null) { $(c ? 'eQ' : 'eC').focus(); bad(); return false; }
+        e.c = c; e.q = q;
+        persist(); renderList();
+        if (lastSaved && lastSaved.id === e.id) showLast(e);
+      } }
+    ]
+  });
+}
+
+/* ---------- CSV ---------- */
+function csv() {
+  const sep = S.sep === 'tab' ? '\t' : S.sep;
+  const dec = sep === ',' ? '.' : ',';
+  const rows = S.merge ? [...grouped().values()].map(g => [g.c, g.q]) : entries.map(e => [e.c, e.q]);
+  const cell = s => /[";,\t\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  const lines = rows.map(([c, q]) => cell(c) + sep + String(q).replace('.', dec));
+  if (S.header) lines.unshift('codigo' + sep + 'quantidade');
+  return lines.join('\r\n') + '\r\n';
+}
+function fileName() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `balanco-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.csv`;
+}
+function exported() {
+  store.set(K.x, { t: Date.now(), n: entries.length });
+  renderStats(); renderMenu();
+}
+function canShareFile() {
+  if (inClaude || !navigator.canShare) return false;
+  try { return navigator.canShare({ files: [new File(['x'], 'x.csv', { type: 'text/csv' })] }); } catch { return false; }
+}
+function needData() {
+  if (entries.length) return true;
+  toast('Ainda não há leituras para exportar.');
+  return false;
+}
+$('bShare').addEventListener('click', async () => {
+  if (!needData()) return;
+  const name = fileName();
+  try {
+    await navigator.share({ files: [new File([csv()], name, { type: 'text/csv' })], title: name });
+    exported();
+  } catch (err) { if (err && err.name !== 'AbortError') toast('Não foi possível partilhar. Use Descarregar.'); }
+});
+$('bDown').addEventListener('click', async () => {
+  if (!needData()) return;
+  const name = fileName(), data = csv();
+  if (inClaude) {
+    if (!dl) { toast('Transferências indisponíveis aqui. Use Copiar texto.'); return; }
+    try { await dl.save({ filename: name, data }); exported(); }
+    catch (err) { toast(err && err.code === 'declined' ? 'Transferência cancelada.' : 'Não foi possível descarregar aqui. Use Copiar texto.'); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  exported();
+});
+$('bCopy').addEventListener('click', async () => {
+  if (!needData()) return;
+  try { await navigator.clipboard.writeText(csv()); toast('CSV copiado. Cole num e-mail ou mensagem.'); exported(); }
+  catch { toast('Não foi possível copiar.'); }
+});
+
+function renderMenu() {
+  askDownloads();
+  const ex = store.get(K.x, null);
+  const g = grouped();
+  let info = `${fmt(entries.length)} leituras de ${fmt(g.size)} produtos.`;
+  if (ex) {
+    const fresh = Math.max(0, entries.length - ex.n);
+    info += ` Última exportação às ${hhmm(ex.t)} de ${new Date(ex.t).toLocaleDateString('pt-PT')}` + (fresh ? ` · ${fresh} novas desde então.` : '.');
+  } else if (entries.length) info += ' Ainda não exportado.';
+  $('expInfo').textContent = info;
+  $('bShare').hidden = !canShareFile();
+  $('bDown').hidden = inClaude && !dl;
+  $('oSep').value = S.sep;
+  $('oMerge').checked = S.merge;
+  $('oHead').checked = S.header;
+  $('oSound').checked = S.sound;
+  $('oVib').checked = S.vib;
+  $('oAwake').checked = S.awake;
+  $('bRestore').hidden = !(store.get(K.b, null)?.length) || entries.length > 0;
+}
+$('oSep').addEventListener('change', () => { S.sep = $('oSep').value; saveSettings(); });
+for (const [id, k] of [['oMerge', 'merge'], ['oHead', 'header'], ['oSound', 'sound'], ['oVib', 'vib'], ['oAwake', 'awake']])
+  $(id).addEventListener('change', () => { S[k] = $(id).checked; saveSettings(); if (k === 'awake') keepAwake(); });
+
+$('bClear').addEventListener('click', () => {
+  if (!entries.length) { toast('Não há leituras para apagar.'); return; }
+  const ex = store.get(K.x, null);
+  const fresh = entries.length - (ex ? Math.min(ex.n, entries.length) : 0);
+  dialog({
+    title: 'Apagar todas as leituras?',
+    text: `${fmt(entries.length)} leituras vão ser apagadas deste telemóvel.` + (fresh ? ` ${fmt(fresh)} ainda não foram exportadas.` : ''),
+    actions: [
+      { t: 'Cancelar' },
+      { t: 'Apagar tudo', cls: 'danger', fn: () => {
+        store.set(K.b, entries);
+        entries = [];
+        lastSaved = null;
+        store.del(K.x);
+        persist(); showLast(null); cancelPending(); renderMenu();
+        toast('Leituras apagadas. Pode recuperá-las neste menu.');
+      } }
+    ]
+  });
+});
+$('bRestore').addEventListener('click', () => {
+  const b = store.get(K.b, null);
+  if (!Array.isArray(b)) return;
+  entries = b.concat(entries);
+  persist(); renderMenu();
+  toast(`${fmt(b.length)} leituras recuperadas.`);
+});
+
+/* ---------- arranque ---------- */
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ step, pending, code: code.value, qty: qty.value }));
+function start(d) {
+  renderModes();
+  renderStats();
+  showLast(null);
+  if (d && d.step === 'qty' && d.pending) { pending = d.pending; code.value = d.pending; qty.value = d.qty || ''; setStep('qty'); }
+  else { code.value = (d && d.code) || ''; setStep('code'); }
+  keepAwake();
+  navigator.storage?.persist?.().catch(() => {});   // pede ao browser para não apagar as leituras
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+
+if ('serviceWorker' in navigator && !inClaude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+}
+</script>
+</body>
+</html>
