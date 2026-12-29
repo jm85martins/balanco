@@ -4,7 +4,7 @@ A phone app for counting stock during a year-end inventory in a small shop. Scan
 
 **Live app:** https://jm85martins.github.io/balanco/
 
-The interface is in Portuguese (pt-PT). A Portuguese guide is in [LEIA-ME.md](LEIA-ME.md).
+The interface is in Portuguese (pt-PT).
 
 ## Features
 
