@@ -71,6 +71,16 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pad .ok{background:var(--acc);color:var(--bg);font:800 22px var(--disp)}
 .pad .ok:active{background:#fff3a0}
 .pad .mk.live{background:var(--err);color:#fff}
+.pad[hidden],.cambox[hidden]{display:none}
+.mic.on{background:var(--acc);color:var(--bg)}
+.cambox{flex:1;position:relative;border-radius:14px;overflow:hidden;background:#000;min-height:216px}
+.cambox video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.aim{position:absolute;left:8%;right:8%;top:24%;bottom:36%;border:3px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.3);transition:border-color .12s}
+.aim.hit{border-color:var(--ok);border-width:5px}
+.cambar{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.cambar button{height:44px;padding:0 14px;border-radius:12px;background:rgba(11,20,51,.85);font-weight:700;font-size:15px}
+.cambar button[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+.cambar button[hidden]{display:none}
 @media (max-height:660px){#app{gap:6px}.modes button{height:32px}.field{padding:4px 10px 5px}.field input{font-size:24px}#qty{font-size:32px}.mic{width:46px;height:46px}.last{min-height:40px}.pad{gap:6px}}
 
 .sheet{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;max-width:560px;margin:0 auto;padding:calc(6px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(14px + env(safe-area-inset-left))}
@@ -142,7 +152,10 @@ select{font-size:16px;background:var(--key);border:0;border-radius:10px;height:4
 
   <div class="field" id="fCode">
     <div class="lbl"><label for="code">Código de barras</label><button id="bAbc" class="mini" type="button" aria-pressed="false" tabindex="-1" title="Usar o teclado do telemóvel para letras">ABC</button></div>
-    <input id="code" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" placeholder="Leia ou escreva">
+    <div class="qrow">
+      <input id="code" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" placeholder="Leia ou escreva">
+      <button id="bCam" class="mic" type="button" aria-label="Ler o código com a câmara" aria-pressed="false" tabindex="-1" hidden><svg viewBox="0 0 24 24"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M14 8v8M17 8v8"/></svg></button>
+    </div>
   </div>
 
   <div class="field" id="fQty">
@@ -180,6 +193,16 @@ select{font-size:16px;background:var(--key);border:0;border-radius:10px;height:4
     <button type="button" tabindex="-1" data-k="0">0</button>
     <button type="button" tabindex="-1" data-k="mic" class="fn mk" aria-label="Dizer a quantidade"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button type="button" tabindex="-1" data-k="ok" class="ok">OK</button>
+  </div>
+
+  <div class="cambox" id="camBox" hidden>
+    <video id="vid" playsinline muted autoplay></video>
+    <div class="aim" id="aim"></div>
+    <div class="cambar">
+      <button id="bTorch" type="button" tabindex="-1" aria-pressed="false" hidden>Luz</button>
+      <button id="bSwitch" type="button" tabindex="-1" hidden>Trocar câmara</button>
+      <button id="bCamOff" type="button" tabindex="-1">Teclado</button>
+    </div>
   </div>
 </div>
 
@@ -295,7 +318,7 @@ askDownloads();
 
 let entries = store.get(K.e, []);
 if (!Array.isArray(entries)) entries = [];
-const S = Object.assign({ mode: SR ? 'voz' : 'teclado', sep: ';', merge: false, header: false, sound: true, vib: true, awake: true }, store.get(K.s, {}));
+const S = Object.assign({ mode: SR ? 'voz' : 'teclado', sep: ';', merge: false, header: false, sound: true, vib: true, awake: true, cam: false, camId: '' }, store.get(K.s, {}));
 
 let step = 'code';        // 'code' ou 'qty'
 let pending = '';         // código à espera de quantidade
@@ -343,7 +366,7 @@ function setHint(text, cls = '') {
 }
 
 function defaultHint() {
-  if (step === 'code') return setHint(S.mode === 'um' ? 'Cada leitura guarda 1 unidade.' : 'Leia o código com o leitor ou escreva-o e carregue OK.');
+  if (step === 'code') return setHint(S.mode === 'um' ? 'Cada leitura guarda 1 unidade.' : camOn ? 'Aponte a câmara ao código de barras.' : 'Leia o código com o leitor ou escreva-o e carregue OK.');
   const t = totals(pending);
   const dup = t.n ? `Já contado: ${fmt(t.q)} un. em ${t.n} ${t.n === 1 ? 'leitura' : 'leituras'}. Vai somar. ` : '';
   const ask = listening ? 'A ouvir… diga a quantidade.' : S.mode === 'voz' && SR ? 'Toque no microfone e diga a quantidade, ou escreva.' : 'Escreva a quantidade e carregue OK.';
@@ -356,6 +379,7 @@ function setStep(s) {
   $('fCode').classList.toggle('done', s === 'qty');
   $('fQty').classList.toggle('on', s === 'qty');
   for (const b of document.querySelectorAll('.pad .q')) b.disabled = s === 'code';
+  renderCam();
   focusActive();
   defaultHint();
 }
@@ -525,7 +549,7 @@ qty.addEventListener('input', () => {
 });
 
 $('fCode').addEventListener('click', ev => {
-  if (ev.target.closest('#bAbc')) return;
+  if (ev.target.closest('#bAbc, #bCam')) return;
   if (step !== 'code') { stopVoice(); setStep('code'); setHint('Corrija o código e carregue OK.'); }
   else focusActive();
 });
@@ -656,6 +680,139 @@ function heard(alts) {
   got = false;          // volta a ouvir (onend)
 }
 
+/* ---------- câmara ---------- */
+// Usa o leitor de códigos do próprio browser (Chrome no Android): as imagens não saem do telemóvel.
+const vid = $('vid');
+const CAM_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar'];
+let detector = null, stream = null, camOn = false, camShown = false, camBusy = false, camTimer = 0;
+let seen = { code: '', n: 0 };      // o mesmo código tem de aparecer em 2 imagens seguidas
+let lastCam = { code: '', at: 0 };  // e não volta a contar enquanto o produto estiver à frente da câmara
+
+async function camSupport() {
+  try {
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) return;
+    const ok = await BarcodeDetector.getSupportedFormats();
+    const formats = CAM_FORMATS.filter(f => ok.includes(f));
+    if (!formats.length) return;
+    detector = new BarcodeDetector({ formats });
+    $('bCam').hidden = false;
+    if (S.cam && !inClaude) startCam(false);
+  } catch {}
+}
+
+async function startCam(manual) {
+  if (!detector) return;
+  stopStream();
+  try {
+    const pick = S.camId ? { deviceId: { ideal: S.camId } } : { facingMode: { ideal: 'environment' } };
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (err) {
+    stream = null;
+    camOn = false;
+    renderCam();
+    if (manual !== false) {
+      bad();
+      setHint(err && err.name === 'NotAllowedError' ? 'Sem acesso à câmara. Permita a câmara nas definições do browser.'
+        : err && err.name === 'NotFoundError' ? 'Nenhuma câmara encontrada.' : 'Não foi possível abrir a câmara.', 'err');
+    }
+    return;
+  }
+  vid.srcObject = stream;
+  camOn = true;
+  if (!S.cam) { S.cam = true; saveSettings(); }
+  const track = stream.getVideoTracks()[0];
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  $('bTorch').hidden = !caps.torch;
+  $('bTorch').setAttribute('aria-pressed', 'false');
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    $('bSwitch').hidden = cams.length < 2;
+  } catch {}
+  camShown = false;
+  renderCam();
+  if (step === 'code') defaultHint();
+  camLoop();
+}
+
+function stopStream() {
+  clearTimeout(camTimer);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  vid.srcObject = null;
+}
+
+function stopCam() {
+  camOn = false;
+  S.cam = false;
+  saveSettings();
+  stopStream();
+  renderCam();
+  if (step === 'code') defaultHint();
+}
+
+// A câmara aparece no lugar do teclado enquanto se espera um código
+function renderCam() {
+  const show = camOn && step === 'code';
+  $('camBox').hidden = !show;
+  $('pad').hidden = show;
+  $('bCam').classList.toggle('on', camOn);
+  $('bCam').setAttribute('aria-pressed', camOn);
+  if (show && !camShown) {
+    lastCam.at = performance.now();   // o produto que acabou de ser contado ainda pode estar à frente da câmara
+    seen = { code: '', n: 0 };
+    vid.play().catch(() => {});
+  }
+  camShown = show;
+}
+
+function camLoop() {
+  clearTimeout(camTimer);
+  if (!camOn || !stream) return;
+  camTimer = setTimeout(camLoop, 100);
+  if (camBusy || !camShown || overlayOpen() || vid.readyState < 2) return;
+  camBusy = true;
+  detector.detect(vid).then(camFound).catch(() => {}).finally(() => { camBusy = false; });
+}
+
+function camFound(codes) {
+  if (!camShown || step !== 'code') return;
+  const now = performance.now();
+  const c = codes.map(b => (b.rawValue || '').trim()).find(Boolean);
+  if (!c) { seen.n = 0; return; }
+  if (c === lastCam.code && now - lastCam.at < 900) { lastCam.at = now; return; }
+  if (c !== seen.code) { seen = { code: c, n: 1 }; return; }
+  if (++seen.n < 2) return;
+  lastCam = { code: c, at: now };
+  seen = { code: '', n: 0 };
+  const aim = $('aim');
+  aim.classList.add('hit');
+  setTimeout(() => aim.classList.remove('hit'), 350);
+  if (S.mode !== 'um') { tone(990, 0.05); vib(15); }
+  code.value = c;
+  confirmCode();
+}
+
+$('bCam').addEventListener('click', () => { camOn ? stopCam() : startCam(true); focusActive(); });
+$('bCamOff').addEventListener('click', () => { stopCam(); focusActive(); });
+$('bTorch').addEventListener('click', () => {
+  const t = stream && stream.getVideoTracks()[0];
+  if (!t) return;
+  const on = $('bTorch').getAttribute('aria-pressed') !== 'true';
+  t.applyConstraints({ advanced: [{ torch: on }] }).then(() => $('bTorch').setAttribute('aria-pressed', on)).catch(() => {});
+});
+$('bSwitch').addEventListener('click', async () => {
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const cur = stream && stream.getVideoTracks()[0].getSettings().deviceId;
+    const next = cams[(cams.findIndex(d => d.deviceId === cur) + 1) % cams.length];
+    if (!next) return;
+    S.camId = next.deviceId;
+    saveSettings();
+    startCam(true);
+  } catch {}
+});
+
 /* ---------- feedback ---------- */
 let ac = null;
 function tone(f, d) {
@@ -681,7 +838,11 @@ async function keepAwake() {
     } else if (!S.awake && lock) { await lock.release(); lock = null; }
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { keepAwake(); if (document.visibilityState !== 'visible') stopVoice(); });
+document.addEventListener('visibilitychange', () => {
+  keepAwake();
+  if (document.visibilityState !== 'visible') { stopVoice(); stopStream(); }
+  else if (camOn && !stream) startCam(false);
+});
 
 let toastTimer = null;
 function toast(msg, action, fn) {
@@ -920,6 +1081,7 @@ function start(d) {
   else { code.value = (d && d.code) || ''; setStep('code'); }
   keepAwake();
   navigator.storage?.persist?.().catch(() => {});   // pede ao browser para não apagar as leituras
+  camSupport();
 }
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
 

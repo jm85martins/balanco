@@ -1,6 +1,6 @@
 // Guarda a app no telemóvel para funcionar sem internet.
 // Ao publicar uma versão nova, mude o número para o telemóvel a atualizar.
-const CACHE = 'balanco-v1';
+const CACHE = 'balanco-v2';
 const FILES = ['./', 'index.html', 'numeros.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
